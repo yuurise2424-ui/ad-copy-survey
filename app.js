@@ -124,6 +124,8 @@ const CHANNEL = SRC_PARAM === 'x' || SRC_PARAM === 'ig' ? SRC_PARAM : 'direct';
 // ?ref=a のような紹介者別リンク。英数字1〜8文字だけ受け付け、小文字にして回答に ref として記録する（それ以外・なしは記録しない）
 const REF_PARAM = (new URLSearchParams(location.search).get('ref') || '').trim().toLowerCase();
 const REF = /^[a-z0-9]{1,8}$/.test(REF_PARAM) ? REF_PARAM : null;
+// X募集用（?src=x）とLINEオープンチャット用（?ref=o）では作成者名を表示しない（問い合わせ先はメールのみ）
+const HIDE_AUTHOR = CHANNEL === 'x' || REF === 'o';
 const SET = SETS[setKey];
 const productOrder = SET.products.length > 1 && Math.random() < 0.5
   ? SET.products.slice().reverse() : SET.products.slice();
@@ -267,7 +269,7 @@ const pages = {
         h('p', { class: 'small' }, '16Personalitiesは、一般に「MBTI診断」と呼ばれることの多い無料の性格診断です（建築家、仲介者などのタイプが出るものです）。正式なMBTIとは別のものです。'),
         h('p', { class: 'small' }, '所要時間は約' + SET.minutes + '分です（16Personalitiesの診断を今から受ける場合は約' + SET.minutesWithTest + '分）。回答は匿名で、氏名やメールアドレスは集めません。回答は統計的に処理し、卒業論文に使用します。また、全員の平均の割合と人数だけを、回答した方の結果ページに表示します（1人ずつの回答は表示しません）。'),
         h('p', { class: 'small' }, '回答は任意で、途中でやめても不利益はありません。送信後は匿名のため、個別の削除ができません。'),
-        h('p', { class: 'small muted contact' }, CHANNEL === 'x' ? '問い合わせ先：' + CONTACT : '問い合わせ先：' + AUTHOR + '（' + CONTACT + '）')),
+        h('p', { class: 'small muted contact' }, HIDE_AUTHOR ? '問い合わせ先：' + CONTACT : '問い合わせ先：' + AUTHOR + '（' + CONTACT + '）')),
     ],
     nextLabel: '同意してスタート →',
     extraAfter: h('button', { type: 'button', class: 'btn-link',
