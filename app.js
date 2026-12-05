@@ -152,7 +152,9 @@ function steps() {
   if (!CLASS_MODE && (state.a.experience === 'retake' || state.a.experience === 'new')) list.push('guide');
   list.push('profile', 'adIntro');
   productOrder.forEach((p, pi) => { for (let s = 0; s < SCENE_KEYS.length; s++) list.push('scene:' + pi + ':' + s); });
-  list.push('interest', 'mbti', 'belief');
+  list.push('interest', 'mbti');
+  // 授業版で受けたことがない人には最後のページ（信じ度）を出さず、タイプのページで送信する（この人たちの回答は分析に使わない）
+  if (!(CLASS_MODE && state.a.experience === 'never')) list.push('belief');
   return list;
 }
 
@@ -353,6 +355,10 @@ const pages = {
       if (never()) state.a.identity = 'unknown';
       else if (identityBox.hidden) state.a.identity = undefined;
       identityBox.hidden = never();
+      const btn = app.querySelector('.btn-primary');
+      if (btn) btn.textContent = never() ? SUBMIT_LABEL : '次へ →';
+      const list = steps();
+      stepLabel.textContent = state.step + ' / ' + (list.length - 1) + '　' + PAGE_TITLES.mbti;
       afterAnswer(e.target);
     };
     const identityBox = h('div', { hidden: never() },
@@ -385,6 +391,7 @@ const pages = {
           h('div', { class: 'chips unknown-chip' }, otherChips)),
         details,
       ],
+      nextLabel: never() ? SUBMIT_LABEL : undefined,
       validate: () => {
         if (!state.a.type || !state.a.identity || !state.a.lastTaken) return '診断タイプ、末尾の文字、受けた時期を選んでください。';
         if (CLASS_MODE && never() !== (state.a.lastTaken === NEVER)) {
@@ -396,11 +403,8 @@ const pages = {
   },
 
   belief: () => {
-    // 授業版で受けたことがない人には、自分の結果についての2行（accurate、use）を出さない
-    const rows = CLASS_MODE && state.a.experience === 'never'
-      ? BELIEF.filter(([key]) => key === 'reliable') : BELIEF.slice();
-    rows.splice(Math.min(2, rows.length), 0, ['check2', '確認のため、この行は「3」を選んでください']);
-    Object.keys(state.a.belief).forEach((k) => { if (!rows.some(([key]) => key === k)) delete state.a.belief[k]; });
+    const rows = BELIEF.slice();
+    rows.splice(2, 0, ['check2', '確認のため、この行は「3」を選んでください']);
     return {
       body: [
         h('h2', null, '最後の質問！'),
@@ -408,12 +412,13 @@ const pages = {
         rows.map(([key, label]) => scaleQuestion('belief-' + key, label, state.a.belief[key],
           (n) => { state.a.belief[key] = n; }, '1：全く当てはまらない', '7：とても当てはまる')),
       ],
-      nextLabel: '送信して分析結果を見る',
+      nextLabel: SUBMIT_LABEL,
       validate: () => (rows.every(([key]) => state.a.belief[key]) ? null : 'すべての行に答えてください。'),
     };
   },
 };
 
+const SUBMIT_LABEL = '送信して分析結果を見る';
 const HIDDEN_MESSAGE = '広告コピーが表示されていません。広告ブロックを切るか、別のブラウザで開き直してください。コピーが見えない状態では、次へ進めません。';
 
 // コピーの文が本当に画面に出ているか（広告ブロックなどで消えていないか）
