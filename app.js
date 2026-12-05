@@ -126,6 +126,9 @@ const REF_PARAM = (new URLSearchParams(location.search).get('ref') || '').trim()
 const REF = /^[a-z0-9]{1,8}$/.test(REF_PARAM) ? REF_PARAM : null;
 // X募集用（?src=x）とLINEオープンチャット用（?ref=o）では作成者名を表示しない（問い合わせ先はメールのみ）
 const HIDE_AUTHOR = CHANNEL === 'x' || REF === 'o';
+// ?mode=class は授業内で回答してもらう版。最初の受検経験のページと診断の案内を出さず、
+// 16Personalitiesのタイプは最後に聞く（受けたことがない人もそのまま最後まで答えられる）。回答に mode: 'class' を記録する
+const CLASS_MODE = new URLSearchParams(location.search).get('mode') === 'class';
 const SET = SETS[setKey];
 const productOrder = SET.products.length > 1 && Math.random() < 0.5
   ? SET.products.slice().reverse() : SET.products.slice();
@@ -144,8 +147,9 @@ productOrder.forEach((p) => { state.a.ratings[p] = {}; state.a.rowOrder[p] = {};
 const nRatings = () => productOrder.length * COPY_IDS.length * SCENE_KEYS.length;
 
 function steps() {
-  const list = ['consent', 'experience'];
-  if (state.a.experience === 'retake' || state.a.experience === 'new') list.push('guide');
+  const list = ['consent'];
+  if (!CLASS_MODE) list.push('experience');
+  if (!CLASS_MODE && (state.a.experience === 'retake' || state.a.experience === 'new')) list.push('guide');
   list.push('profile', 'adIntro');
   productOrder.forEach((p, pi) => { for (let s = 0; s < SCENE_KEYS.length; s++) list.push('scene:' + pi + ':' + s); });
   list.push('interest', 'mbti', 'belief');
@@ -267,7 +271,7 @@ const pages = {
         h('h3', null, '始める前に'),
         h('p', { class: 'small' }, 'このアンケートは、' + UNIVERSITY + 'の卒業論文のための調査です。16Personalitiesの診断結果と、買い物や広告の感じ方について聞きます。対象は18歳以上の方です。'),
         h('p', { class: 'small' }, '16Personalitiesは、一般に「MBTI診断」と呼ばれることの多い無料の性格診断です（建築家、仲介者などのタイプが出るものです）。正式なMBTIとは別のものです。'),
-        h('p', { class: 'small' }, '所要時間は約' + SET.minutes + '分です（16Personalitiesの診断を今から受ける場合は約' + SET.minutesWithTest + '分）。回答は匿名で、氏名やメールアドレスは集めません。回答は統計的に処理し、卒業論文に使用します。また、全員の平均の割合と人数だけを、回答した方の結果ページに表示します（1人ずつの回答は表示しません）。'),
+        h('p', { class: 'small' }, '所要時間は約' + SET.minutes + '分です' + (CLASS_MODE ? '。' : '（16Personalitiesの診断を今から受ける場合は約' + SET.minutesWithTest + '分）。') + '回答は匿名で、氏名やメールアドレスは集めません。回答は統計的に処理し、卒業論文に使用します。また、全員の平均の割合と人数だけを、回答した方の結果ページに表示します（1人ずつの回答は表示しません）。'),
         h('p', { class: 'small' }, '回答は任意で、途中でやめても不利益はありません。送信後は匿名のため、個別の削除ができません。'),
         h('p', { class: 'small muted contact' }, HIDE_AUTHOR ? '問い合わせ先：' + CONTACT : '問い合わせ先：' + AUTHOR + '（' + CONTACT + '）')),
     ],
@@ -338,34 +342,65 @@ const pages = {
     validate: () => (productOrder.every((p) => state.a.interest[p]) ? null : 'すべての商品に答えてください。'),
   }),
 
-  mbti: () => ({
-    body: [
-      h('h2', null, 'あなたの16Personalitiesの結果は？'),
-      h('fieldset', { class: 'q' },
-        h('legend', null, '診断タイプ'),
-        h('div', { class: 'type-grid' },
-          TYPES.map(([code, name]) => h('label', { class: 'type-tile', 'data-g': code[1] === 'N' ? 'N' + code[2] : 'S' + code[3] },
-            h('input', { type: 'radio', name: 'type', value: code, checked: state.a.type === code,
-              onchange: (e) => { state.a.type = code; afterAnswer(e.target); } }),
-            h('span', null, h('b', null, code), h('small', null, name))))),
-        h('div', { class: 'chips unknown-chip' }, h('label', { class: 'chip' },
-          h('input', { type: 'radio', name: 'type', value: 'unknown', checked: state.a.type === 'unknown',
-            onchange: (e) => { state.a.type = 'unknown'; afterAnswer(e.target); } }),
-          h('span', null, '覚えていない')))),
+  mbti: () => {
+    // 授業版だけ「受けたことがない」を選べる。その場合 type は 'unknown'、experience は 'never' として保存する
+    // （集計・結果の式はタイプ不明として扱い、分析には使わない）。末尾の文字は聞かず、受けた時期は全員に聞く
+    const NEVER = '受けたことがない';
+    const never = () => CLASS_MODE && state.a.experience === 'never';
+    const pickType = (code, exp) => (e) => {
+      if (CLASS_MODE) state.a.experience = exp;
+      state.a.type = code;
+      if (never()) state.a.identity = 'unknown';
+      else if (identityBox.hidden) state.a.identity = undefined;
+      identityBox.hidden = never();
+      afterAnswer(e.target);
+    };
+    const identityBox = h('div', { hidden: never() },
       chips('identity', 'タイプ末尾の文字', [['A', '-A'], ['T', '-T'], ['unknown', '覚えていない']],
-        state.a.identity, (v) => { state.a.identity = v; }),
-      chips('lastTaken', '最後に受けた時期', ['今日', '3か月以内', '1年以内', '1年以上前', '覚えていない'].map((o) => [o, o]),
-        state.a.lastTaken, (v) => { state.a.lastTaken = v; }),
-    ],
-    validate: () => {
-      if (!state.a.type || !state.a.identity || !state.a.lastTaken) return '診断タイプ、末尾の文字、受けた時期を選んでください。';
-      return null;
-    },
-  }),
+        state.a.identity, (v) => { state.a.identity = v; }));
+    const lastOptions = ['今日', '3か月以内', '1年以内', '1年以上前', '覚えていない'].concat(CLASS_MODE ? [NEVER] : []);
+    const details = [identityBox,
+      chips('lastTaken', '最後に受けた時期', lastOptions.map((o) => [o, o]),
+        state.a.lastTaken, (v) => { state.a.lastTaken = v; })];
+    const otherChips = [h('label', { class: 'chip' },
+      h('input', { type: 'radio', name: 'type', value: 'unknown', checked: state.a.type === 'unknown' && !never(),
+        onchange: pickType('unknown', 'forgot') }),
+      h('span', null, CLASS_MODE ? '受けたが、覚えていない' : '覚えていない'))];
+    if (CLASS_MODE) {
+      otherChips.push(h('label', { class: 'chip' },
+        h('input', { type: 'radio', name: 'type', value: 'never', checked: never(), onchange: pickType('unknown', 'never') }),
+        h('span', null, '受けたことがない')));
+    }
+    return {
+      body: [
+        h('h2', null, 'あなたの16Personalitiesの結果は？'),
+        CLASS_MODE ? h('p', { class: 'muted' }, '16Personalities（いわゆるMBTI診断）を受けたことがない方は「受けたことがない」を選んでください。') : null,
+        h('fieldset', { class: 'q' },
+          h('legend', null, '診断タイプ'),
+          h('div', { class: 'type-grid' },
+            TYPES.map(([code, name]) => h('label', { class: 'type-tile', 'data-g': code[1] === 'N' ? 'N' + code[2] : 'S' + code[3] },
+              h('input', { type: 'radio', name: 'type', value: code, checked: state.a.type === code,
+                onchange: pickType(code, 'known') }),
+              h('span', null, h('b', null, code), h('small', null, name))))),
+          h('div', { class: 'chips unknown-chip' }, otherChips)),
+        details,
+      ],
+      validate: () => {
+        if (!state.a.type || !state.a.identity || !state.a.lastTaken) return '診断タイプ、末尾の文字、受けた時期を選んでください。';
+        if (CLASS_MODE && never() !== (state.a.lastTaken === NEVER)) {
+          return '診断タイプと受けた時期のどちらかだけが「受けたことがない」になっています。もう一度確かめてください。';
+        }
+        return null;
+      },
+    };
+  },
 
   belief: () => {
-    const rows = BELIEF.slice();
-    rows.splice(2, 0, ['check2', '確認のため、この行は「3」を選んでください']);
+    // 授業版で受けたことがない人には、自分の結果についての2行（accurate、use）を出さない
+    const rows = CLASS_MODE && state.a.experience === 'never'
+      ? BELIEF.filter(([key]) => key === 'reliable') : BELIEF.slice();
+    rows.splice(Math.min(2, rows.length), 0, ['check2', '確認のため、この行は「3」を選んでください']);
+    Object.keys(state.a.belief).forEach((k) => { if (!rows.some(([key]) => key === k)) delete state.a.belief[k]; });
     return {
       body: [
         h('h2', null, '最後の質問！'),
@@ -524,6 +559,7 @@ async function submit() {
     set: setKey,
     channel: CHANNEL,
     ...(REF ? { ref: REF } : {}),
+    ...(CLASS_MODE ? { mode: 'class' } : {}),
     products: productOrder,
     order: state.order.join('-'),
     check1: state.a.ratings[CHECK_PRODUCT] ? state.a.ratings[CHECK_PRODUCT][checkScene].CHECK : null,
